@@ -13,7 +13,9 @@
 #include "ObjectType.hpp"
 #include "ObjectWearFlag.hpp"
 #include "Room.hpp"
+#include "Worn.hpp"
 #include "common/BitOps.hpp"
+#include "handler.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -65,6 +67,12 @@ struct Scene {
     void in_room(Item &item) {
         room.contents.add_back(&item.obj);
         item.obj.in_room = &room;
+    }
+    // Carry the item: in inventory, or worn at loc.
+    void carry(Item &item, Worn loc = Worn::None) {
+        player.carrying.add_back(&item.obj);
+        item.obj.carried_by = &player;
+        item.obj.worn_loc = loc;
     }
     [[nodiscard]] std::string told() const { return desc.buffered_output(); }
 };
@@ -152,4 +160,58 @@ TEST_CASE("get all from an NPC corpse leaves undroppable items unless named") {
         CHECK(ring.obj.carried_by == &scene.player);
         CHECK(axe.obj.carried_by == &scene.player);
     }
+}
+
+TEST_CASE("get_obj_here counts <n>.<name> across the room, inventory and worn items") {
+    ALLOW_CALL(mock_mud, logger()).LR_RETURN(logger);
+    Item room_bag{ObjectType::Container, "bag"};
+    Item carried_bag{ObjectType::Container, "bag"};
+    Item worn_bag{ObjectType::Container, "bag"};
+    Item box{ObjectType::Container, "box"};
+    Scene scene;
+
+    SECTION("room, then inventory, then worn") {
+        scene.in_room(room_bag);
+        scene.carry(worn_bag, Worn::Hold); // first in carrying, but worn items come after the inventory
+        scene.carry(carried_bag);
+        CHECK(get_obj_here(&scene.player, "bag") == &room_bag.obj);
+        CHECK(get_obj_here(&scene.player, "1.bag") == &room_bag.obj);
+        CHECK(get_obj_here(&scene.player, "2.bag") == &carried_bag.obj);
+        CHECK(get_obj_here(&scene.player, "3.bag") == &worn_bag.obj);
+        CHECK(get_obj_here(&scene.player, "4.bag") == nullptr);
+    }
+    SECTION("the count carries on from the inventory to worn items") {
+        scene.carry(carried_bag);
+        scene.carry(worn_bag, Worn::Hold);
+        CHECK(get_obj_here(&scene.player, "bag") == &carried_bag.obj);
+        CHECK(get_obj_here(&scene.player, "2.bag") == &worn_bag.obj);
+    }
+    SECTION("objects the char can't see aren't counted") {
+        scene.in_room(room_bag);
+        set_enum_bit(room_bag.obj.extra_flags, ObjectExtraFlag::Invis);
+        scene.carry(carried_bag);
+        CHECK(get_obj_here(&scene.player, "bag") == &carried_bag.obj);
+        CHECK(get_obj_here(&scene.player, "2.bag") == nullptr);
+    }
+    SECTION("other names aren't counted") {
+        scene.in_room(box);
+        scene.carry(carried_bag);
+        CHECK(get_obj_here(&scene.player, "1.bag") == &carried_bag.obj);
+        CHECK(get_obj_here(&scene.player, "2.bag") == nullptr);
+    }
+}
+
+TEST_CASE("get <item> <n>.<container> finds a container in the inventory after one in the room") {
+    ALLOW_CALL(mock_mud, logger()).LR_RETURN(logger);
+    Item sword{ObjectType::Weapon, "sword"};
+    Item room_bag{ObjectType::Container, "bag"};
+    Item carried_bag{ObjectType::Container, "bag"};
+    Scene scene;
+    scene.in_room(room_bag);
+    scene.carry(carried_bag);
+    put_in(sword, carried_bag);
+
+    do_get(&scene.player, ArgParser("sword 2.bag"));
+    CHECK(sword.obj.carried_by == &scene.player);
+    CHECK(carried_bag.obj.contains.empty());
 }

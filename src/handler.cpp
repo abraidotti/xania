@@ -713,18 +713,24 @@ Object *get_obj_list(const Char *ch, std::string_view argument, GenericList<Obje
 }
 
 /*
- * Find an obj in the room or in inventory.
+ * Find an obj in the room, then in inventory, then among worn items. "2.bag" counts across all three, so it finds
+ * the second bag even when the first is somewhere else.
  */
 Object *get_obj_here(const Char *ch, std::string_view argument) {
-    if (auto *obj = get_obj_list(ch, argument, ch->in_room->contents))
-        return obj;
-
-    if (auto *obj = ch->find_in_inventory(argument))
-        return obj;
-
-    if (auto *obj = ch->find_worn(argument))
-        return obj;
-
+    auto &&[number, arg] = number_argument(argument);
+    int count = 0;
+    const auto is_nth_match = [&](const Object &obj) {
+        return ch->can_see(obj) && is_name(arg, obj.name) && ++count == number;
+    };
+    for (auto *obj : ch->in_room->contents)
+        if (is_nth_match(*obj))
+            return obj;
+    for (auto *obj : ch->carrying)
+        if (obj->worn_loc == Worn::None && is_nth_match(*obj))
+            return obj;
+    for (auto *obj : ch->carrying)
+        if (obj->worn_loc != Worn::None && is_nth_match(*obj))
+            return obj;
     return nullptr;
 }
 
