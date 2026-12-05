@@ -236,7 +236,7 @@ void move_char(Char *ch, Direction direction) {
         }
     }
 
-    ch->mud_.events().emit(Events::CharArrived{ch});
+    ch->mud_.events().emit(Events::CharArrived{ch, MoveCause::Walk});
 }
 
 void do_enter(Char *ch, std::string_view argument) {
@@ -335,7 +335,7 @@ void do_enter(Char *ch, std::string_view argument) {
                         }
                     }
 
-                    ch->mud_.events().emit(Events::CharArrived{ch});
+                    ch->mud_.events().emit(Events::CharArrived{ch, MoveCause::Portal});
 
                     return;
                 } else {
@@ -1010,6 +1010,8 @@ void do_recall(Char *ch, ArgParser args) {
         act("You fall to the ground.", ch->ridden_by, nullptr, nullptr, To::Char);
         fallen_off_mount(ch->ridden_by);
     }
+    // Once a recalled mount's rider has fallen off: greet programs see the mount on its own.
+    ch->mud_.events().emit(Events::CharArrived{ch, MoveCause::Recall});
 
     if (ch->pet && ch->pet->in_room != location) {
         // We construct a new argparser here as the one we have has been modified to shift the arg off.
