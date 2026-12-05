@@ -841,7 +841,11 @@ void collect_garbage(std::vector<std::unique_ptr<Reapable>> &owned_entities, std
  * remove objects from its inventory.
  */
 void collect_all_garbage() {
+    // Act messages queued on mobs can wait for a later pulse: drop the ones about what's about to be freed. The chars'
+    // objects are extracted while the chars are freed (~Char), so they're only all in reapable_objects after that.
+    MProg::forget_queued_acts_about(reapable_chars, {});
     collect_garbage(char_list, reapable_chars);
+    MProg::forget_queued_acts_about({}, reapable_objects);
     collect_garbage(object_list, reapable_objects);
 }
 

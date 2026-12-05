@@ -9,6 +9,7 @@
 #include "MProgTriggerCtx.hpp"
 
 #include <optional>
+#include <span>
 #include <vector>
 
 class ArgParser;
@@ -29,11 +30,11 @@ void act_trigger(std::string_view buf, Char *mob, const Char *ch, const Object *
 // Runs mob's act programs against the act messages act_trigger() queued for it, then empties the queue. Messages
 // queued while they run (the mob's programs making it, or others, act) are dropped, not run on a later pulse.
 void run_queued_acts(Char *mob);
-// Drop every act message queued on any mob that refers to ch (or obj), which is leaving the world. A queue can wait for
-// a later pulse (it only runs in occupied areas), and collect_all_garbage() frees what was extracted at the end of this
-// one, so a message left behind would point at freed memory.
-void forget_queued_acts_about(const Char *ch);
-void forget_queued_acts_about(const Object *obj);
+// Drop every act message queued on any mob that refers to one of chars or objs, which are about to be freed.
+// collect_all_garbage() calls it just before it frees what was extracted this pulse. A queue can wait for a later pulse
+// (it only runs in occupied areas), so a message left behind would point at freed memory. Messages about something
+// extracted earlier in the pulse still run in aggr_update(), which comes first, as they did before.
+void forget_queued_acts_about(std::span<Char *const> chars, std::span<Object *const> objs);
 void bribe_trigger(Char *mob, Char *ch, int amount);
 void entry_trigger(Char *mob);
 void give_trigger(Char *mob, Char *ch, Object *obj);

@@ -150,7 +150,7 @@ stand stand male 200
     bob_desc.character(nullptr);
 }
 
-TEST_CASE("queued acts about a char or object leaving the world are dropped") {
+TEST_CASE("queued acts about a char or object freed at the end of the pulse are dropped") {
     test::MemFile social_file(social_db);
     socials.load(social_file.file(), logger);
     ALLOW_CALL(mock_mud, descriptors()).LR_RETURN(descriptors);
@@ -171,23 +171,27 @@ TEST_CASE("queued acts about a char or object leaving the world are dropped") {
         MProg::act_trigger("The wind howls.", &orc, nullptr, nullptr, nullptr);
         MProg::act_trigger("Something looks at the goblin.", &orc, nullptr, nullptr, goblin);
         extract_char(goblin, true);
-        collect_all_garbage(); // frees the goblin
 
-        // Only the message that isn't about the goblin is left. Before, the first one stayed, and running it read the
-        // freed goblin for $n.
-        CHECK(orc.mpact.size() == 1);
+        // Until the end of the pulse the goblin is extracted but not freed: aggr_update() can still run the messages.
+        CHECK(orc.mpact.size() == 3);
+
+        collect_all_garbage(); // frees the goblin
+        // Only the message that isn't about the goblin is left. Before, the others stayed, and running the first one
+        // read the freed goblin for $n.
+        REQUIRE(orc.mpact.size() == 1);
         CHECK(orc.mpact[0].act_message_trigger() == "The wind howls.");
         MProg::run_queued_acts(&orc);
     }
     SECTION("an object") {
         ObjectIndex obj_index{};
-        Object dagger{&obj_index, logger};
-        MProg::act_trigger("The goblin drops a dagger.", &orc, goblin, &dagger, nullptr);
-        MProg::act_trigger("The goblin looks at a dagger.", &orc, goblin, nullptr, &dagger);
+        auto *dagger = object_list.emplace_back(std::make_unique<Object>(&obj_index, logger)).get();
+        MProg::act_trigger("The goblin drops a dagger.", &orc, goblin, dagger, nullptr);
+        MProg::act_trigger("The goblin looks at a dagger.", &orc, goblin, nullptr, dagger);
         MProg::act_trigger("The goblin smiles happily.", &orc, goblin, nullptr, nullptr);
-        extract_obj(&dagger);
-        std::erase(reapable_objects, &dagger); // it's on the stack: don't let collect_all_garbage() see it
+        extract_obj(dagger);
+        CHECK(orc.mpact.size() == 3);
 
+        collect_all_garbage(); // frees the dagger
         REQUIRE(orc.mpact.size() == 1);
         CHECK(orc.mpact[0].act_message_trigger() == "The goblin smiles happily.");
         orc.mpact.clear();

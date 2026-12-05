@@ -109,14 +109,23 @@ void act_trigger(std::string_view buf, Char *mob, const Char *ch, const Object *
     }
 }
 
-namespace {
-
-template <typename Pred>
-void forget_queued_acts_if(Pred refers) {
+void forget_queued_acts_about(std::span<Char *const> chars, std::span<Object *const> objs) {
+    if (chars.empty() && objs.empty())
+        return;
+    const auto refers = [&](const MProgTriggerCtx &mpact) {
+        const auto is_one_of = [](const auto *entity, const auto &entities) {
+            return entity && std::ranges::find(entities, entity) != entities.end();
+        };
+        const auto target = mpact.target();
+        if (is_one_of(mpact.character(), chars) || is_one_of(mpact.object(), objs))
+            return true;
+        if (const auto *const *target_ch = std::get_if<const Char *>(&target))
+            return is_one_of(*target_ch, chars);
+        if (const auto *const *target_obj = std::get_if<const Object *>(&target))
+            return is_one_of(*target_obj, objs);
+        return false;
+    };
     for (auto &&uch : char_list) {
-        // Null while collect_all_garbage() compacts char_list: ~Char extracts the objects it carries.
-        if (!uch)
-            continue;
         auto &queue = uch->mpact;
         if (std::ranges::none_of(queue, refers))
             continue;
@@ -127,24 +136,6 @@ void forget_queued_acts_if(Pred refers) {
                 kept.push_back(mpact);
         queue = std::move(kept);
     }
-}
-
-}
-
-void forget_queued_acts_about(const Char *ch) {
-    forget_queued_acts_if([ch](const MProgTriggerCtx &mpact) {
-        const auto target = mpact.target();
-        return mpact.character() == ch
-               || (std::holds_alternative<const Char *>(target) && std::get<const Char *>(target) == ch);
-    });
-}
-
-void forget_queued_acts_about(const Object *obj) {
-    forget_queued_acts_if([obj](const MProgTriggerCtx &mpact) {
-        const auto target = mpact.target();
-        return mpact.object() == obj
-               || (std::holds_alternative<const Object *>(target) && std::get<const Object *>(target) == obj);
-    });
 }
 
 void run_queued_acts(Char *mob) {
