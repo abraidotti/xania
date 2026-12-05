@@ -2407,17 +2407,27 @@ void spell_gate(int sn, int level, Char *ch, const SpellTarget &spell_target) {
 
     act("$n has arrived through a gate.", ch);
     look_auto(ch);
-    ch->mud_.events().emit(Events::CharArrived{ch, MoveCause::Magic});
 
-    if (gate_pet && (ch->pet->in_room != ch->in_room)) {
-        act("$n steps through a gate and vanishes.", ch->pet);
-        ch->pet->send_to("You step through a gate and vanish.\n\r");
-        char_from_room(ch->pet);
-        char_to_room(ch->pet, victim->in_room, MoveCause::Magic);
-        act("$n has arrived through a gate.", ch->pet);
-        look_auto(ch->pet);
-        ch->mud_.events().emit(Events::CharArrived{ch->pet, MoveCause::Magic});
+    auto *destination = ch->in_room;
+    auto *pet = gate_pet && ch->pet->in_room != destination ? ch->pet : nullptr;
+    if (pet) {
+        act("$n steps through a gate and vanishes.", pet);
+        pet->send_to("You step through a gate and vanish.\n\r");
+        char_from_room(pet);
+        char_to_room(pet, destination, MoveCause::Magic);
+        act("$n has arrived through a gate.", pet);
+        look_auto(pet);
     }
+
+    // Greet programs run only once both have arrived, as after a walk with followers (move_char). They can act: kill
+    // or move either of them, and a caster who dies loses their pet. So each one greets only if it's still here.
+    const auto arrived = [destination](Char *who) {
+        if (!who->extracted && who->in_room == destination)
+            who->mud_.events().emit(Events::CharArrived{who, MoveCause::Magic});
+    };
+    if (pet)
+        arrived(pet);
+    arrived(ch);
 }
 
 void spell_giant_strength(int sn, int level, Char *ch, const SpellTarget &spell_target) {

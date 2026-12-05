@@ -76,8 +76,15 @@ bool greets(const MoveCause cause) {
     case MoveCause::Portal:
     case MoveCause::Recall:
     case MoveCause::Magic: return true;
-    default: return false;
+    case MoveCause::Transfer:
+    case MoveCause::Visit:
+    case MoveCause::Created:
+    case MoveCause::Login:
+    case MoveCause::Limbo:
+    case MoveCause::Death:
+    case MoveCause::Special: return false;
     }
+    return false;
 }
 
 Target to_target(const Char *ch, const Object *obj) {
