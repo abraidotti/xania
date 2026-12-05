@@ -33,6 +33,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -105,6 +106,35 @@ void wordlist_check(std::string_view arg, Char *mob, const Char *actor, const Ob
 void act_trigger(std::string_view buf, Char *mob, const Char *ch, const Object *obj, const MProg::Target target) {
     if (mob->is_npc() && check_enum_bit(mob->mobIndex->progtypes, TypeFlag::Act)) {
         mob->mpact.emplace_back(std::string(buf), ch, obj, target);
+    }
+}
+
+void forget_queued_acts_about(std::span<Char *const> chars, std::span<Object *const> objs) {
+    if (chars.empty() && objs.empty())
+        return;
+    const auto refers = [&](const MProgTriggerCtx &mpact) {
+        const auto is_one_of = [](const auto *entity, const auto &entities) {
+            return entity && std::ranges::find(entities, entity) != entities.end();
+        };
+        const auto target = mpact.target();
+        if (is_one_of(mpact.character(), chars) || is_one_of(mpact.object(), objs))
+            return true;
+        if (const auto *const *target_ch = std::get_if<const Char *>(&target))
+            return is_one_of(*target_ch, chars);
+        if (const auto *const *target_obj = std::get_if<const Object *>(&target))
+            return is_one_of(*target_obj, objs);
+        return false;
+    };
+    for (auto &&uch : char_list) {
+        auto &queue = uch->mpact;
+        if (std::ranges::none_of(queue, refers))
+            continue;
+        // MProgTriggerCtx has const members, so it can't be erased in place: keep a copy of the rest.
+        std::vector<MProgTriggerCtx> kept;
+        for (const auto &mpact : queue)
+            if (!refers(mpact))
+                kept.push_back(mpact);
+        queue = std::move(kept);
     }
 }
 
